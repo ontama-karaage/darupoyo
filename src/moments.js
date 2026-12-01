@@ -5,7 +5,7 @@ import { captionCounter } from './composer-ui.js';
 import { setBusy } from './busy.js';
 import { client, houseApi } from './api.js';
 import { blobOf, openCamera } from './camera.js';
-import { sfx } from './sfx.js';
+import { sfx, galVoice } from './sfx.js';
 import { momentPraise } from './moment-praise.js';
 import { whileSending } from './sending.js';
 import { burst } from './celebrate.js';
@@ -174,6 +174,8 @@ export function setupMoments() {
       dialog.querySelector('.now-frame .done-burst')?.remove(); burst($('.now-frame')); // #175
       sentCaption.textContent = moment.caption || ''; sentCaption.hidden = !moment.caption;
       const praise = momentPraise(moment.praise, document.body.dataset.myTheme); praiseBox.hidden = !praise; if (praise) praiseBox.append(praise);
+      // The gal says it in her voice, like the praise after a chore.
+      if (moment.praise?.text) setTimeout(() => galVoice(moment.praise.gal || 'reiwa', moment.praise.text), 550);
       toBoard.focus();
     } catch (e) {
       retake.hidden = false;
