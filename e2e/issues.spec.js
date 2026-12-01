@@ -78,3 +78,33 @@ test('the house weather comes from our server (Google), not Open-Meteo (#125)', 
   await expect(page.locator('.data-credits')).toContainText('Source: Includes weather data from Google.');
   await expect(page.locator('.data-credits')).toContainText('気象データ提供：株式会社ウェザーニューズ');
 });
+
+test('tapping a gal in the house or in her room makes her talk, without starting the chore', async ({ page }) => {
+  await page.clock.install({ time: new Date() });
+  await enter(page);
+  await page.locator('.scene-dot').nth(2).click();
+  // A gal eating at the table sits inside the meal button.
+  await page.evaluate(async () => {
+    const { renderActivities } = await import('/src/resident-activities.js');
+    renderActivities({ house: { member_ids: ['one', 'two'], members: { one: { display_name: 'one', gal: 'hime', theme: 'pink' }, two: { display_name: 'two', gal: 'kuro', theme: 'cyan' } } }, state: { activity: { one: { chore: 'meal', at: new Date().toISOString(), phase: 'eating', gal: 'hime' }, two: { chore: 'meal', at: new Date().toISOString(), phase: 'finished', gal: 'kuro' } } } });
+  });
+  const diner = page.locator('.meal-seats .resident-avatar').first();
+  await expect(page.locator('.meal-seats .resident-avatar')).toHaveCount(2);
+  // One bubble at a time.
+  await page.locator('.meal-seats .resident-avatar').nth(1).click();
+  await diner.click();
+  await expect(page.locator('.gal-talk')).toHaveCount(1);
+  await expect(diner.locator('.gal-talk')).toBeVisible();
+  await expect(diner.locator('.gal-talk')).toHaveText(/姫のごはんタイム|もぐもぐ中/);
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  await page.evaluate(async () => {
+    const { houseApi, refresh } = await import('/src/api.js');
+    await houseApi('/completions', { request_id: crypto.randomUUID(), chore: 'dryer', method: 'sound', duration_seconds: 11 });
+    await refresh();
+  });
+  await page.clock.fastForward('05:30');
+  await page.locator('.scene-dot').nth(5).click(); await page.locator('.door.is-me').click();
+  const resting = page.locator('#room-detail .room-gal');
+  await resting.click();
+  await expect(resting.locator('.gal-talk')).toBeVisible();
+});
