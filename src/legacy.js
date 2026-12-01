@@ -23,6 +23,7 @@ import { startAmbience } from './ambience.js';
 import { api, client, start, enterNotificationHouse, houseApi, loadImage, refresh, inviteCode, logout, switchHouse, deleteAccount } from './api.js';
 import { capture } from './media.js';
 import { renderActivities, roomGal, nextReturn } from './resident-activities.js';
+import { setupGalTalk } from './gal-talk.js';
 import { pushState, pushOn, enablePush, disablePush, syncPushGal, listenInApp } from './push.js';
 import { setAppIcon } from './app-icon.js';
 import { sfx, galVoice, soundOn, setSound } from './sfx.js';
@@ -810,6 +811,7 @@ import { TASKS, REWARD, figSvg, MEAL_SVG, GALS, GAL_IDS, ITEM_SVG, galFaceImg } 
   startAmbience();
   setupMoments();
   setupCritters();
+  setupGalTalk();
   const plan = $('plan'), scenes = () => [...plan.querySelectorAll('.scene')];
   const sceneIndexOf = (name, page = 0) => Math.max(0, scenes().findIndex(sc => sc.dataset.scene === name && (sc.dataset.page == null || Number(sc.dataset.page) === page)));
   let sceneIdx = 1;

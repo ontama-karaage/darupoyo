@@ -1,5 +1,6 @@
 import { galCharacter } from './gal-figure.js';
 import { residentThemes } from './themes.js';
+import { talkKey } from './gal-talk.js';
 const SCENES = { meal: 'ldk', garbage: 'outside', dryer: 'wash', laundry: 'balcony' };
 const LABELS = { meal: 'いただきます', garbage: 'ゴミ捨てできた', dryer: '髪さらさら', laundry: '洗濯できた' };
 const PROP = { meal: 'meal', garbage: 'trash', dryer: 'dryer', laundry: 'laundry' };
@@ -31,6 +32,9 @@ export function renderActivities(data, now = Date.now()) {
     const finished = activity.phase === 'finished';
     figure.className = 'resident-avatar avatar-' + activity.chore + (finished ? ' is-satisfied' : '');
     figure.dataset.user = uid;
+    // Tap her and she talks (gal-talk.js).
+    figure.dataset.gal = galId(member, activity); figure.dataset.talk = talkKey(activity);
+    figure.setAttribute('role', 'button'); figure.tabIndex = 0;
     if (activity.chore === 'meal') figure.style.setProperty('--extra-seat', Math.max(0, group.children.length - 2));
     const label = finished ? 'ごちそうさま・満腹' : LABELS[activity.chore];
     figure.setAttribute('aria-label', member.display_name + '：' + label);
@@ -46,7 +50,7 @@ export function renderActivities(data, now = Date.now()) {
 export function roomGal(data, uid, now = Date.now()) {
   const activity = data?.state.activity?.[uid], member = data?.house.members[uid];
   if (!activity || !member || !away(activity, now)) return '';
-  return '<figure class="room-gal" aria-label="' + member.display_name.replace(/[<>"&]/g, '') + 'のギャル（部屋でひと休み）">'
+  return '<figure class="room-gal" data-gal="' + galId(member, activity) + '" data-talk="' + talkKey(activity, true) + '" role="button" tabindex="0" aria-label="' + member.display_name.replace(/[<>"&]/g, '') + 'のギャル（部屋でひと休み）">'
     + galCharacter(galId(member, activity), residentThemes(data.house)[uid], 'heart') + '</figure>';
 }
 // Milliseconds until the next gal walks back to her room, or null when none is out.

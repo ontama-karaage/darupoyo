@@ -151,8 +151,15 @@ dialog.pin-viewer .pin-photo .resident-character { transform: scale(1.6); }
 .sv .furniture-prize span, .myroom .furniture-prize span { white-space: nowrap; }
 
 /* #121: a gal resting in her own room, 5 minutes after her last chore. */
-.room-gal { position: absolute; z-index: 2; left: 50%; bottom: 14%; margin: 0; translate: -50% 0; pointer-events: none; }
+.room-gal { position: absolute; z-index: 2; left: 50%; bottom: 14%; margin: 0; translate: -50% 0; }
 .room-gal .resident-character { transform: scale(1.15); transform-origin: 50% 100%; }
+/* Tap a gal and she talks (gal-talk.js): a bubble over her head, like the おかえり one. */
+:where([data-talk]) { position: relative; } /* 部屋・食卓では absolute のまま（詳細度0） */
+[data-talk] { pointer-events: auto; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+[data-talk]:focus-visible { outline: 3px solid var(--lilac); outline-offset: 2px; border-radius: 12px; }
+[data-talk].is-talking { z-index: 7; } /* 話しているあいだはベッドなどの家具より前に */
+.gal-talk { position: absolute; z-index: 6; left: 50%; bottom: calc(100% + 4px); margin: 0; padding: 5px 10px; width: max-content; max-width: 180px; translate: calc(-50% + var(--nudge, 0px)) 0; border: 2px solid var(--ink); border-radius: 14px; background: var(--paper); color: var(--ink); font-family: var(--font-hand); font-size: 13px; line-height: 1.4; text-align: center; box-shadow: var(--soft-shadow); pointer-events: none; animation: bubble 3s ease both; }
+.room-gal .gal-talk { bottom: calc(100% + 18px); }
 
 /* #125 Google Weather API: its required credit sits on the skies that show the weather
    (outside, the living room window, the balcony) while weather data is in use. */
