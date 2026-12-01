@@ -86,11 +86,14 @@ test('tapping a gal in the house or in her room makes her talk, without starting
   // A gal eating at the table sits inside the meal button.
   await page.evaluate(async () => {
     const { renderActivities } = await import('/src/resident-activities.js');
-    renderActivities({ house: { member_ids: ['one'], members: { one: { display_name: 'one', gal: 'hime', theme: 'pink' } } }, state: { activity: { one: { chore: 'meal', at: new Date().toISOString(), phase: 'eating', gal: 'hime' } } } });
+    renderActivities({ house: { member_ids: ['one', 'two'], members: { one: { display_name: 'one', gal: 'hime', theme: 'pink' }, two: { display_name: 'two', gal: 'kuro', theme: 'cyan' } } }, state: { activity: { one: { chore: 'meal', at: new Date().toISOString(), phase: 'eating', gal: 'hime' }, two: { chore: 'meal', at: new Date().toISOString(), phase: 'finished', gal: 'kuro' } } } });
   });
-  const diner = page.locator('.meal-seats .resident-avatar');
-  await expect(diner).toHaveCount(1);
+  const diner = page.locator('.meal-seats .resident-avatar').first();
+  await expect(page.locator('.meal-seats .resident-avatar')).toHaveCount(2);
+  // One bubble at a time.
+  await page.locator('.meal-seats .resident-avatar').nth(1).click();
   await diner.click();
+  await expect(page.locator('.gal-talk')).toHaveCount(1);
   await expect(diner.locator('.gal-talk')).toBeVisible();
   await expect(diner.locator('.gal-talk')).toHaveText(/姫のごはんタイム|もぐもぐ中/);
   await expect(page.locator('dialog[open]')).toHaveCount(0);

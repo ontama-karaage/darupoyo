@@ -53,7 +53,8 @@ function talk(figure) {
   const line = pickLine(figure.dataset.gal, figure.dataset.talk, said.get(figure));
   if (!line) return;
   said.set(figure, line);
-  figure.querySelector('.gal-talk')?.remove();
+  // One bubble at a time: another gal stops talking when this one starts.
+  document.querySelectorAll('.gal-talk').forEach(b => { b.parentElement?.classList.remove('is-talking'); b.remove(); });
   const bubble = document.createElement('p'); bubble.className = 'gal-talk'; bubble.textContent = line;
   bubble.addEventListener('animationend', () => { bubble.remove(); figure.classList.remove('is-talking'); });
   figure.classList.add('is-talking');
