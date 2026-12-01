@@ -81,7 +81,8 @@ export function galVoice(gal, text) {
   if (!c || !v || !text) return 0;
   const chars = [...text].filter((ch) => SPOKEN.test(ch)).slice(0, 24);
   const excited = /[!！↑]\s*$/.test(text) || /[!！]/.test(text.slice(-4)), sweet = /♡|💕|💖/.test(text);
-  const out = c.createGain(); out.gain.value = 1; out.connect(c.destination);
+  // バンドパスで小さくなる分を戻す（一番大きいところで 0.2〜0.3。iOS の SFX.voiceGain と同じ）。
+  const out = c.createGain(); out.gain.value = 5; out.connect(c.destination);
   const start = c.currentTime + .02;
   chars.forEach((ch, i) => {
     const t = start + i * v.step, last = i === chars.length - 1;

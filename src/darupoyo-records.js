@@ -5,6 +5,7 @@ import { whileSending } from './sending.js';
 import { doneActionsHTML } from './celebrate.js';
 import { audienceChip } from './audience.js';
 import { momentPraise } from './moment-praise.js';
+import { galVoice } from './sfx.js';
 import { api, client, refresh } from './api.js';
 import { blobOf, photoCrop } from './camera.js';
 import { takePhoto } from './photo-camera.js';
@@ -147,6 +148,8 @@ export function setupDarupoyoRecords() {
         // The gal's own line for this だるぽよ, in her bubble (the fixed line stays only if there is none).
         const line=momentPraise(record?.praise, dashboard?.house.members[client.uid]?.theme);
         if(line) { line.classList.add('darupoyo-praise'); dialog.querySelector('.darupoyo-done-line').replaceWith(line); }
+        // The gal says it in her voice, like the praise after a chore.
+        if(record?.praise?.text) setTimeout(()=>galVoice(record.praise.gal || 'reiwa', record.praise.text), 550);
         // #176: けーじばん or the entrance (closing with Esc still goes to けーじばん).
         dialog.querySelectorAll('[data-done]').forEach(button=>{ button.onclick=()=>{ goTo=button.dataset.done; dialog.close(); }; });
         dialog.querySelector('[data-done]').focus({preventScroll:true});
