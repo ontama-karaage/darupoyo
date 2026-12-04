@@ -31,7 +31,7 @@ import { setupBoardView } from './board-view.js';
 import { THEMES, residentThemes } from './themes.js';
 import { galCharacter, galIcon as dressedGalIcon, outfitOf } from './gal-figure.js';
 import { residentDot, commentsBlock, reactionRow, setupSocialSettings } from './social.js';
-import { otherHouseRecords, forgetHistory } from './history.js';
+import { forgetHistory } from './history.js';
 import { openCalendar } from './album-calendar.js';
 import { TASKS, REWARD, figSvg, MEAL_SVG, GALS, GAL_IDS, ITEM_SVG, galFaceImg } from './data.js';
 (() => {
@@ -91,7 +91,7 @@ import { TASKS, REWARD, figSvg, MEAL_SVG, GALS, GAL_IDS, ITEM_SVG, galFaceImg } 
   const dayIso = off => { const d = new Date((dashboard?.state.day || new Date().toISOString().slice(0,10)) + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate()+off); return d.toISOString().slice(0,10); };
   const offOf = day => Math.round((Date.parse(day) - Date.parse(dashboard.state.day)) / 86400000);
   let logWho = null, logDays = [], logCounts = [];
-  // Album pages: this house, plus the resident's records from other houses when allowed (#99).
+  // Album pages: this house only (records from other houses are no longer merged in).
   function albumDays(foreign) {
     const days = [{ off: dayOffset, posts: state.posts }, ...state.history].map(d => ({ off: d.off, posts: [...d.posts] }));
     foreign.forEach(p => { const off = offOf(p.day); let d = days.find(x => x.off === off); if (!d) days.push(d = { off, posts: [] }); d.posts.push(p); });
@@ -102,13 +102,7 @@ import { TASKS, REWARD, figSvg, MEAL_SVG, GALS, GAL_IDS, ITEM_SVG, galFaceImg } 
     drawLog(who, []);
     $('log-modal').showModal();
     requestAnimationFrame(() => { $('log-list').scrollLeft = 0; });
-    const allowed = who === ME || !!dashboard.house.members[who]?.share_history;
-    otherHouseRecords(client.house, who, allowed).then(raw => {
-      if (logWho !== who || !$('log-modal').open || !raw.length) return;
-      const list = $('log-list'), page = Math.round(list.scrollLeft / list.clientWidth);
-      drawLog(who, raw.map(convertPost));
-      requestAnimationFrame(() => { list.style.scrollBehavior = 'auto'; list.scrollLeft = page * list.clientWidth; list.style.scrollBehavior = ''; });
-    });
+    // このハウスに投稿した記録だけ。別のハウスの記録（#99）は出さない（同じ写真が「別ハウス」として何枚も並ぶため）。
   }
   function drawLog(who, foreign) {
     $('log-title').textContent = (nameOf(who)) + 'のアルバム';
