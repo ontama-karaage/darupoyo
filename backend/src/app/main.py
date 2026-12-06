@@ -1,18 +1,20 @@
 """Clean Your Life API. Firebase tokens, never client-supplied identity in production."""
 
+import asyncio
 import os
 import re
 from contextlib import asynccontextmanager
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Literal
 from uuid import UUID, uuid4
 
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Path, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from .config import Settings
-from .accounts import delete_account, leave_house, require_active
+from .accounts import delete_account, leave_house, require_active, sweep_drafts
 from .darupoyo import register_darupoyo_routes
 from .edits import register_edit_routes
 from .sharing import fan_out, targets
@@ -34,13 +36,21 @@ from .models import (
     Reaction,
 )
 from .notify import Notifier, voice
-from . import social
+from . import budget, social
 from . import itadakimasu, weather
 from .services import MAX_IMAGE_BYTES, MediaStorage, Praise, normalize_image, normalize_voice
 from .store import FirestoreStore, MemoryStore
 
+BODY_READ_SECONDS = 20
+PUBLIC_READ_SECONDS = 3
+PUBLIC_PATHS = {"/api/healthz", "/api/config", "/api/tasks/evening"}
+UPLOAD_PATH = re.compile(r"/api/houses/[0-9a-fA-F-]{36}/media")
+
 
 def current_user(request: Request, authorization: str | None = Header(default=None)):
+    verified = getattr(request.state, "verified_uid", None)
+    if verified:  # already checked by body_limit for this request
+        return verified
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(
             401, "Firebase ID token required", headers={"WWW-Authenticate": "Bearer"}
@@ -108,12 +118,32 @@ def create_app(settings=None, store=None, praise=None, clock=None):
 
     @app.middleware("http")
     async def body_limit(request, call_next):
-        limit = MAX_IMAGE_BYTES if request.url.path.endswith("/media") else 64 * 1024
+        # Bodies are read before routing and auth, so keep that cheap for strangers:
+        # big bodies only for signed-in uploads, refuse oversize up front, and stop
+        # waiting on a body that trickles in.
+        upload = request.method == "POST" and UPLOAD_PATH.fullmatch(request.url.path) is not None
+        path = request.url.path
+        if request.method != "OPTIONS" and path.startswith("/api/") and path not in PUBLIC_PATHS:
+            # Verify the caller before reading any body, so strangers cannot hold a request
+            # slot by sending slowly (the route reuses this result).
+            try:
+                request.state.verified_uid = await run_in_threadpool(
+                    current_user, request, request.headers.get("authorization"))
+            except HTTPException as refused:
+                return JSONResponse({"detail": refused.detail}, status_code=refused.status_code, headers=refused.headers)
+        limit = MAX_IMAGE_BYTES if upload else 64 * 1024
+        declared = request.headers.get("content-length", "")
+        if declared.isdigit() and int(declared) > limit:
+            return Response(status_code=413)
         body = bytearray()
-        async for chunk in request.stream():
-            body.extend(chunk)
-            if len(body) > limit:
-                return Response(status_code=413)
+        try:
+            async with asyncio.timeout(BODY_READ_SECONDS if getattr(request.state, "verified_uid", None) else PUBLIC_READ_SECONDS):
+                async for chunk in request.stream():
+                    body.extend(chunk)
+                    if len(body) > limit:
+                        return Response(status_code=413)
+        except TimeoutError:
+            return Response(status_code=408)
         request._body = bytes(body)
         response = await call_next(request)
         response.headers["Cache-Control"] = "no-store"
@@ -245,6 +275,8 @@ def create_app(settings=None, store=None, praise=None, clock=None):
     ):
         house = str(house_id)
         await run_in_threadpool(require_member, app.state.store, house, uid)
+        if not await run_in_threadpool(budget.take_upload, app.state.store, uid):
+            raise HTTPException(429, "Too many uploads today; try again tomorrow")
         raw = await request.body()
         if kind == "voice":
             data, content_type = normalize_voice(raw)
@@ -259,6 +291,8 @@ def create_app(settings=None, store=None, praise=None, clock=None):
             "object_name": name,
             "kind": kind,
             "content_type": content_type,
+            "created_at": datetime.now(UTC).isoformat(),
+            "kept": False,  # set once something uses it; unused ones are swept after a day
         }
         def save_media(tx):
             require_member(tx, house, uid)
@@ -268,6 +302,7 @@ def create_app(settings=None, store=None, praise=None, clock=None):
         except Exception:
             await run_in_threadpool(app.state.media.delete, name)
             raise
+        await run_in_threadpool(sweep_drafts, app.state.store, app.state.media, uid, house)
         return {"id": media_id, "kind": kind}
 
     @app.get("/api/houses/{house_id}/media/{media_id}")
@@ -296,7 +331,7 @@ def create_app(settings=None, store=None, praise=None, clock=None):
                 photo = (app.state.media.read(meta["object_name"]), meta["content_type"])
             except Exception:  # noqa: BLE001 -- without the photo the line comes from the caption
                 photo = None
-            line = app.state.praise.moment(gal, moment["caption"], photo)
+            line = budget.praise_for(app, uid).moment(gal, moment["caption"], photo)
             moment = app.state.domain.set_moment_praise(house, moment["id"], line)
             tasks.add_task(app.state.notify.friend_moment, store, home, uid, moment["id"])  # #157
 
@@ -326,7 +361,7 @@ def create_app(settings=None, store=None, praise=None, clock=None):
         post, created = app.state.domain.complete(uid, house, body)
         if created:
             post = app.state.domain.set_praise(
-                house, post["id"], app.state.praise.generate(body.chore.value, body.gal, post)
+                house, post["id"], budget.praise_for(app, uid).generate(body.chore.value, body.gal, post)
             )
             # Tell the other members after the response is sent.
             store = app.state.store

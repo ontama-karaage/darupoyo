@@ -27,7 +27,7 @@ try {
   if (hosting.rewrites.some(rule => rule.run && (rule.run.serviceId !== config.service || rule.run.region !== config.region))) throw new Error('firebase.json rewrites must match deploy/config.json');
   run('npm', ['test']);
   run('npm', ['run', 'build'], { env: { VITE_API_BASE_URL: '/api' } });
-  run(firebase, ['deploy', '--only', 'firestore:rules,firestore:indexes', '--project', project, '--non-interactive']);
+  run(firebase, ['deploy', '--only', 'firestore:rules,firestore:indexes,storage', '--project', project, '--non-interactive']);
   run('bash', ['backend/scripts/deploy.sh'], { env: {
     PROJECT_ID: project, REGION: config.region, SERVICE_NAME: config.service,
     ARTIFACT_REPOSITORY: config.repository,

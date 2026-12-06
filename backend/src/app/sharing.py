@@ -5,11 +5,15 @@ same post is made there too (with its own copy of the photo / voice, so leaving 
 never breaks another), and every copy keeps a map of all copies in `shared_copies`
 ({house_id: record_id}). Editing or deleting one copy then does the same to all of them.
 """
+from datetime import UTC, datetime
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from fastapi import HTTPException
 
+from . import budget
+
 MEDIA_FIELDS = ("media_id", "voice_media_id")
+
 
 
 def targets(store, uid, house_id, share_to):
@@ -33,13 +37,30 @@ def copy_media(store, media, uid, source, target, media_id):
     new_id = str(uuid5(NAMESPACE_URL, f"darupoyo:{media_id}:{target}"))
     path = f"houses/{target}/media/{new_id}"
     if not store.get(path):
+        from .domain import require_member
+
+        # A copy is stored like an upload, so it counts against the same daily allowance.
+        if not budget.take_upload(store, uid):
+            raise HTTPException(429, "Too many uploads today; try again tomorrow")
+
         name = f"houses/{target}/{new_id}"
+        data = media.read(meta["object_name"])
         try:
-            media.put(name, media.read(meta["object_name"]), meta["content_type"])
+            media.put(name, data, meta["content_type"])
         except Exception:  # noqa: BLE001 -- already there from an interrupted try
             pass
-        copy = {**meta, "id": new_id, "object_name": name}
-        store.atomic(lambda tx: tx.set(path, copy))
+        copy = {**meta, "id": new_id, "object_name": name, "kept": False,
+                "created_at": datetime.now(UTC).isoformat()}
+
+        def save(tx):
+            # Same fence as every other house write: still a member, not being deleted.
+            require_member(tx, target, uid)
+            tx.set(path, copy)
+        try:
+            store.atomic(save)
+        except Exception:
+            media.delete(name)
+            raise
     return new_id
 
 

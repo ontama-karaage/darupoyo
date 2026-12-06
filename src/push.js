@@ -36,11 +36,17 @@ export async function enablePush(gal) {
   remember(value);
 }
 
-export async function disablePush() {
+export async function disablePush({ strict = false } = {}) {
   let value = null; try { value = localStorage.getItem(KEY); } catch {}
+  if (!value || !client.auth) { remember(null); return; }
+  try {
+    await api('/notifications', { token: value, enabled: false }, 'PUT');
+  } catch (err) {
+    // Keep the token until the server has dropped it, so a later logout can still unregister it.
+    throw new Error(strict ? '通信できないため、通知の登録を外せませんでした。電波のある所でもう一度ログアウトしてね'
+      : '通信できないため、通知をオフにできませんでした。もう一度試してね');
+  }
   remember(null);
-  if (!value || !client.auth) return;
-  await api('/notifications', { token: value, enabled: false }, 'PUT').catch(() => {});
   try { const { deleteToken } = await import('firebase/messaging'); await deleteToken((await messaging()).m); } catch {}
 }
 

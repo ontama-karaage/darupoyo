@@ -9,6 +9,7 @@ from uuid import UUID
 
 from fastapi import Depends, HTTPException
 
+from . import budget
 from .domain import require_member
 from .notify import voice
 from .models import Model
@@ -86,7 +87,7 @@ def _edit_one(app, uid, house_id, kind, record_id, caption):
         from .darupoyo import add_praise
         return add_praise(app, uid, house_id, record)
     if kind == "posts":
-        line = app.state.praise.generate(record["chore"], record.get("gal"), record)
+        line = budget.praise_for(app, uid).generate(record["chore"], record.get("gal"), record)
         return app.state.domain.set_praise(house_id, record_id, line)
     # うちらのなう: the same gal looks at the photo again with the new words.
     house = require_member(app.state.store, house_id, uid)
@@ -97,7 +98,7 @@ def _edit_one(app, uid, house_id, kind, record_id, caption):
         photo = (app.state.media.read(meta["object_name"]), meta["content_type"])
     except Exception:  # noqa: BLE001 -- without the photo the line comes from the words
         photo = None
-    return app.state.domain.set_moment_praise(house_id, record_id, app.state.praise.moment(gal, caption, photo))
+    return app.state.domain.set_moment_praise(house_id, record_id, budget.praise_for(app, uid).moment(gal, caption, photo))
 
 
 def _undo_day(tx, house_id, uid, kind, record, others):
