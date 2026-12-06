@@ -9,10 +9,11 @@ Without Firebase (local/dev) messages are only recorded in `sent`, so tests can 
 """
 
 from urllib.parse import urlencode
+import hashlib
 import logging
 import random
 
-from . import gals
+from . import budget, gals
 from .accounts import require_active
 
 MAX_TOKENS = 5
@@ -67,9 +68,9 @@ class Notifier:
         self.sent = []  # local/dev: what would have been sent
 
     # ---------- wording ----------
-    def _gemini(self, gal, rule, contents, chore=None):
+    def _gemini(self, gal, rule, contents, chore=None, allowed=True):
         client = getattr(self.praise, "client", None)
-        if client is None:
+        if client is None or not allowed:
             return None
         try:
             from google.genai import types
@@ -93,15 +94,15 @@ class Notifier:
             logging.getLogger(__name__).warning("notify_text_unavailable")
             return None
 
-    def friend_text(self, gal, name, chore):
+    def friend_text(self, gal, name, chore, allowed=True):
         gal = voice(gal)
         facts = dict(name=name, chore=gals.CHORES[chore], reward=gals.REWARDS[chore])
-        made = self._gemini(gal, FRIEND_RULE, "友だち：{name}／家事：{chore}／ごほうび：{reward}".format(**facts), chore=chore)
+        made = self._gemini(gal, FRIEND_RULE, "友だち：{name}／家事：{chore}／ごほうび：{reward}".format(**facts), chore=chore, allowed=allowed)
         return made or random.choice(FRIEND_FALLBACK[gal]).format(**facts)
 
-    def moment_text(self, gal, name):
+    def moment_text(self, gal, name, allowed=True):
         gal = voice(gal)
-        made = self._gemini(gal, MOMENT_RULE, f"友だち：{name}")
+        made = self._gemini(gal, MOMENT_RULE, f"友だち：{name}", allowed=allowed)
         return made if made and gals.moment_acceptable(made) else random.choice(MOMENT_FALLBACK[gal]).format(name=name)
 
     def evening_text(self, gal):
@@ -163,26 +164,36 @@ class Notifier:
     # ---------- events ----------
     def friend_cleared(self, store, house, uid, chore, post_id=None):
         name = house["members"].get(uid, {}).get("display_name", "住人")
+        ai = None  # decided once per event, only if someone will be notified
         for member in house["member_ids"]:
             record = store.get(f"notify/{member}") or {} if member != uid else {}
             if record.get("tokens"):
-                self.send(store, member, self.friend_text(record.get("gal"), name, chore), link="/#" + urlencode({"house": house["id"], "post": post_id, "kind": "post"}) if post_id else "/", title=f"{name}が{DONE[chore]}よ")
+                ai = budget.take(store, uid) if ai is None else ai
+                self.send(store, member, self.friend_text(record.get("gal"), name, chore, ai), link="/#" + urlencode({"house": house["id"], "post": post_id, "kind": "post"}) if post_id else "/", title=f"{name}が{DONE[chore]}よ")
 
     def friend_moment(self, store, house, uid, post_id=None):
         """#157: the other members hear that someone shared 「うちらのなう」."""
         name = house["members"].get(uid, {}).get("display_name", "住人")
+        ai = None  # decided once per event, only if someone will be notified
         for member in house["member_ids"]:
             record = store.get(f"notify/{member}") or {} if member != uid else {}
             if record.get("tokens"):
-                self.send(store, member, self.moment_text(record.get("gal"), name), link="/#" + urlencode({"house": house["id"], "post": post_id, "kind": "moment"}) if post_id else "/", title=f"{name}がなうをシェアしたよ")
+                ai = budget.take(store, uid) if ai is None else ai
+                self.send(store, member, self.moment_text(record.get("gal"), name, ai), link="/#" + urlencode({"house": house["id"], "post": post_id, "kind": "moment"}) if post_id else "/", title=f"{name}がなうをシェアしたよ")
 
     def evening(self, store, day):
         """Nudge everyone who has done nothing today in any of their houses (once per person)."""
         done, members = set(), set()
-        for house in store.list("houses", limit=1000):
-            state = store.get(f"houses/{house['id']}/days/{day}") or {}
-            done.update(uid for uid, chores in state.get("completed", {}).items() if chores)
-            members.update(house.get("member_ids", []))
+        before = None
+        while True:  # every house, page by page (a fixed page let extra houses crowd others out)
+            page = store.list("houses", limit=500, before=before)
+            for house in page:
+                state = store.get(f"houses/{house['id']}/days/{day}") or {}
+                done.update(uid for uid, chores in state.get("completed", {}).items() if chores)
+                members.update(house.get("member_ids", []))
+            if len(page) < 500:
+                break
+            before = page[-1]["id"]
         nudged = 0
         for uid in sorted(members - done):
             record = store.get(f"notify/{uid}") or {}
@@ -204,9 +215,17 @@ class Notifier:
     # ---------- settings ----------
     @staticmethod
     def save(store, uid, token=None, enabled=True, gal=None):
+        """One device token belongs to one account: registering it here takes it away
+        from whoever registered it before (the previous account on a shared device)."""
+        index = f"notify_tokens/{hashlib.sha256(token.encode()).hexdigest()}" if token else None
+
         def run(tx):
             require_active(tx, uid)
             record = tx.get(f"notify/{uid}") or {"uid": uid, "tokens": []}
+            owner = tx.get(index) if index else None
+            previous = owner["uid"] if owner and owner.get("uid") != uid else None
+            # Only registering takes a token over; turning it off touches nobody else.
+            other = tx.get(f"notify/{previous}") if previous and token and enabled else None
             tokens = [t for t in record.get("tokens", []) if t != token]
             if token and enabled:
                 tokens = [token, *tokens][:MAX_TOKENS]
@@ -214,6 +233,13 @@ class Notifier:
             if gal in GAL_CHOICES:
                 record["gal"] = gal
             tx.set(f"notify/{uid}", record)
+            if other and token in other.get("tokens", []):
+                other["tokens"] = [t for t in other["tokens"] if t != token]
+                tx.set(f"notify/{previous}", other)
+            if index and token and enabled:
+                tx.set(index, {"uid": uid})
+            elif index and owner and not previous:
+                tx.delete(index)
             return {"enabled": bool(token and enabled), "devices": len(tokens), "gal": record.get("gal")}
 
         return store.atomic(run)

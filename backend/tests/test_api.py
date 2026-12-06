@@ -111,7 +111,8 @@ def test_health_auth_and_legacy_removed(client):
     assert client.get("/api/healthz").json() == {"status": "ok"}
     assert client.get("/api/houses").status_code == 401
     assert client.get("/api/houses", headers={"Authorization": "Bearer garbage"}).status_code == 401
-    assert client.post("/api/input", json={}).status_code == 404
+    assert client.post("/api/input", json={}).status_code == 401  # strangers are refused first
+    assert client.post("/api/input", headers=auth(), json={}).status_code == 404
     assert client.get("/api/me", headers=auth()).json() == {"uid": "alice", "deletion_pending": False}
 
 

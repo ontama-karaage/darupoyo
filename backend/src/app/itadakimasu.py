@@ -10,6 +10,7 @@ import logging
 
 from fastapi import HTTPException
 
+from . import budget
 from .domain import require_member
 
 PROMPT = (
@@ -45,6 +46,8 @@ def check(store, media, praise, settings, uid, house_id, media_id):
         raise HTTPException(404, "Own voice recording not found")
     if meta.get("itadakimasu") is not None:
         return {"heard": meta["itadakimasu"]}
+    if getattr(praise, "client", None) is not None and not budget.take(store, uid):
+        raise HTTPException(429, "Too many voice checks today; record the photo only or try tomorrow")
     try:
         result = heard(praise, media.read(meta["object_name"]), meta["content_type"])
     except Exception:  # noqa: BLE001 -- the provider must not leak details; the client can retry

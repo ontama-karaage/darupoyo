@@ -783,7 +783,7 @@ import { TASKS, REWARD, figSvg, MEAL_SVG, GALS, GAL_IDS, ITEM_SVG, galFaceImg } 
   }
   setupNameEditor(accountForm, $('account-edit'), document.querySelector('.account-row'), 'display_name', () => nameOf(ME), '/profile', 'display_name');
   setupNameEditor(houseForm, $('house-edit'), $('house-summary'), 'house_name', () => dashboard.house.name, '', 'name');
-  const logoutButton = $('settings-logout'); logoutButton.disabled = false; logoutButton.textContent = 'ログアウト'; logoutButton.onclick = () => disablePush().finally(() => logout().catch(e=>toast(e.message)));
+  const logoutButton = $('settings-logout'); logoutButton.disabled = false; logoutButton.textContent = 'ログアウト'; logoutButton.onclick = () => disablePush({ strict: true }).then(() => logout()).catch(e=>toast(e.message));
 
   const deleteDialog = document.createElement('dialog'); deleteDialog.className = 'delete-dialog refined-modal confirmation-dialog';
   deleteDialog.setAttribute('aria-label', 'アカウント削除の確認');

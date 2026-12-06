@@ -33,7 +33,21 @@ class MemoryStore:
                 self.docs = before
                 raise
 
-    def list(self, collection, limit=50, before=None, member=None):
+    def find(self, collection, limit=50, below=None, **equals):
+        """Documents whose fields equal the given values; below=(field, value) adds field < value."""
+        with self.lock:
+            items = [
+                deepcopy(v)
+                for k, v in self.docs.items()
+                if k.startswith(collection + "/") and k.count("/") == collection.count("/") + 1
+                and all(v.get(f) == x for f, x in equals.items())
+                and (below is None or (below[0] in v and v[below[0]] < below[1]))
+            ]
+        if below:
+            items.sort(key=lambda x: x[below[0]])
+        return items[:limit]
+
+    def list(self, collection, limit=50, before=None, member=None, user=None):
         with self.lock:
             items = [
                 deepcopy(v)
@@ -42,6 +56,8 @@ class MemoryStore:
             ]
         if member:
             items = [x for x in items if member in x.get("member_ids", [])]
+        if user:
+            items = [x for x in items if x.get("user_id") == user]
         if before:
             items = [x for x in items if x["id"] < before]
         return sorted(items, key=lambda x: x["id"], reverse=True)[:limit]
@@ -68,12 +84,24 @@ class FirestoreStore:
 
         return run(self.client.transaction())
 
-    def list(self, collection, limit=50, before=None, member=None):
+    def find(self, collection, limit=50, below=None, **equals):
+        from google.cloud.firestore_v1.base_query import FieldFilter
+
+        query = self.client.collection(collection)
+        for field, value in equals.items():
+            query = query.where(filter=FieldFilter(field, "==", value))
+        if below:
+            query = query.where(filter=FieldFilter(below[0], "<", below[1])).order_by(below[0])
+        return [s.to_dict() for s in query.limit(limit).stream()]
+
+    def list(self, collection, limit=50, before=None, member=None, user=None):
         from google.cloud.firestore_v1.base_query import FieldFilter
 
         query = self.client.collection(collection)
         if member:
             query = query.where(filter=FieldFilter("member_ids", "array_contains", member))
+        if user:
+            query = query.where(filter=FieldFilter("user_id", "==", user))
         if before:
             query = query.where(filter=FieldFilter("id", "<", before))
         query = query.order_by("id", direction="DESCENDING").limit(limit)

@@ -3,6 +3,7 @@ from .text_limits import Caption
 from uuid import UUID, uuid4
 from fastapi import Depends, HTTPException, Query
 from pydantic import Field, model_validator
+from . import budget
 from .domain import digest, new_day, require_member
 from .models import Chore, Model
 
@@ -84,7 +85,7 @@ def add_praise(app, uid, house_id, record):
             photo = (app.state.media.read(meta["object_name"]), meta["content_type"])
         except Exception:  # noqa: BLE001 -- without the photo the line comes from the words
             photo = None
-    line = app.state.praise.darupoyo(gal, record["chore"], record.get("caption", ""), photo)
+    line = budget.praise_for(app, uid).darupoyo(gal, record["chore"], record.get("caption", ""), photo)
     return set_praise(store, house_id, record["id"], line)
 
 

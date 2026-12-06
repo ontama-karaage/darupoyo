@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 
 from fastapi import HTTPException
 
+from .accounts import member_houses
 from .domain import require_member
 
 MAX_COMMENTS = 50
@@ -134,12 +135,12 @@ def history(store, uid, house_id, member_id, before=None):
     """The member's own records from their other houses, newest first."""
     _history_access(store, uid, house_id, member_id)
     items = []
-    for _, other in store.scan("houses"):
-        if other["id"] == house_id or member_id not in other["member_ids"]:
+    for other in member_houses(store, member_id):
+        if other["id"] == house_id:
             continue
-        for _, post in store.scan(f"houses/{other['id']}/posts"):
-            if post["user_id"] == member_id and (not before or post["id"] < before):
-                items.append({**{k: post.get(k) for k in HISTORY_FIELDS}, "source_house_id": other["id"]})
+        # Only this member's newest posts in each house, never the whole collection.
+        for post in store.list(f"houses/{other['id']}/posts", limit=HISTORY_LIMIT + 1, before=before, user=member_id):
+            items.append({**{k: post.get(k) for k in HISTORY_FIELDS}, "source_house_id": other["id"]})
     items.sort(key=lambda p: p["id"], reverse=True)
     page = items[:HISTORY_LIMIT]
     return {"items": page, "next_cursor": page[-1]["id"] if len(items) > HISTORY_LIMIT else None, "shared": bool(
@@ -155,9 +156,8 @@ def history_media(store, media, uid, house_id, member_id, source_house_id, media
         raise HTTPException(404, "Image not found")
     # Uploaded previews/drafts are not published records, even when their owner
     # opted into sharing completed records with this destination house.
-    published = any(post.get("user_id") == member_id and media_id in (
-        post.get("media_id"), post.get("voice_media_id"), post.get("finished_voice_media_id")
-    ) for _, post in store.scan(f"houses/{source_house_id}/posts"))
+    published = any(store.find(f"houses/{source_house_id}/posts", limit=1, user_id=member_id, **{field: media_id})
+                    for field in ("media_id", "voice_media_id", "finished_voice_media_id"))
     if not published:
         raise HTTPException(404, "Record media not found")
     return media.read(meta["object_name"]), meta["content_type"]

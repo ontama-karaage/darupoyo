@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 from fastapi import HTTPException
 
 from .services import REWARDS
-from .accounts import require_active
+from .accounts import member_houses, read_rooms, require_active, require_room, take_room
 from .themes import normalize_themes, taken_by_other
 
 
@@ -54,6 +54,7 @@ class Domain:
         return (local - timedelta(hours=4)).date().isoformat()
 
     def create_house(self, uid, body):
+        seed = require_room(self.store, uid)
         house_id = str(uuid4())
         house = {
             "id": house_id,
@@ -65,6 +66,7 @@ class Domain:
         }
         def create(tx):
             require_active(tx, uid)
+            take_room(tx, uid, house_id, read_rooms(tx, uid, seed))
             tx.set(f"houses/{house_id}", house)
         self.store.atomic(create)
         return house
@@ -79,7 +81,7 @@ class Domain:
                 code = "".join(secrets.choice(INVITE_ALPHABET) for _ in range(INVITE_LENGTH))
                 if not tx.get(f"invites/{digest(code)}"):
                     break
-            tx.set(f"invites/{digest(code)}", {"house_id": house_id, "expires_at": expires, "created_by": uid})
+            tx.set(f"invites/{digest(code)}", {"id": digest(code), "house_id": house_id, "expires_at": expires, "created_by": uid})
             return code
 
         token = self.store.atomic(run)
@@ -92,13 +94,22 @@ class Domain:
             if not invitation or datetime.fromisoformat(invitation["expires_at"]) <= self.clock():
                 raise HTTPException(404, "Invite not found or expired")
             house = tx.get(f"houses/{invitation['house_id']}")
-            if not house or not house["member_ids"]:
+            if not house or not house["member_ids"] or house.get("closing"):
                 raise HTTPException(404, "House not found")
+            if invitation.get("created_by") and invitation["created_by"] not in house["member_ids"]:
+                # An invite ends with its creator's stay (even one made while moving out).
+                raise HTTPException(404, "Invite not found or expired")
             # A valid invitation exposes only the name, never members or records.
             return {"name": house["name"]}
         return self.store.atomic(run)
 
     def join(self, uid, body):
+        house_id = (self.store.get(f"invites/{digest(normalize_invite(body.token))}") or {}).get("house_id")
+        house = self.store.get(f"houses/{house_id}") if house_id else None
+        # The full membership list seeds user_houses if it is missing (never a partial list).
+        seed = require_room(self.store, uid) if not house or uid not in house.get("member_ids", []) \
+            else [h["id"] for h in member_houses(self.store, uid)]
+
         def run(tx):
             require_active(tx, uid)
             invitation = tx.get(f"invites/{digest(normalize_invite(body.token))}")
@@ -106,12 +117,16 @@ class Domain:
                 raise HTTPException(404, "Invite not found or expired")
             path = f"houses/{invitation['house_id']}"
             house = tx.get(path)
-            if not house or not house["member_ids"]:
+            if not house or not house["member_ids"] or house.get("closing"):
                 raise HTTPException(404, "House not found")
+            if invitation.get("created_by") and invitation["created_by"] not in house["member_ids"]:
+                # An invite ends with its creator's stay (even one made while moving out).
+                raise HTTPException(404, "Invite not found or expired")
             if uid in house["member_ids"]:
                 return house
             if len(house["member_ids"]) >= 6:
                 raise HTTPException(409, "House is full")
+            take_room(tx, uid, house["id"], read_rooms(tx, uid, seed))
             house["member_ids"].append(uid)
             house["members"][uid] = {"display_name": body.display_name}
             normalize_themes(house)  # the newcomer gets the first free color
