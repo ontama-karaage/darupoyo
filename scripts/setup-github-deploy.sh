@@ -7,7 +7,7 @@ set -uo pipefail
 
 PROJECT=darupoyo-8ed91
 NUMBER=324099635682
-REPO=youmi-ngs/darupoyo
+REPO=ontama-karaage/darupoyo
 POOL=github
 PROVIDER=darupoyo
 SA_NAME=github-deployer
