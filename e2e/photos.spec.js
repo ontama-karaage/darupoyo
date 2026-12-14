@@ -99,7 +99,7 @@ test('residents comment on a photo and the album calendar jumps to a day', async
   await expect(slide.locator('.comment')).toHaveCount(0);
 });
 
-test('records from another house appear only after their owner shares them', async ({ page, browser }) => {
+test('the album shows only records posted in this house, even when other houses are shared', async ({ page, browser }) => {
   await enter(page, 'あき', 'まえの家');
   const alice = await mealPost(page);
   // bob lives in a new house and invites alice.
@@ -120,11 +120,7 @@ test('records from another house appear only after their owner shares them', asy
   await expect(bobPage.locator('#log-total')).toHaveText('0枚');
   expect((await page.request.put('/api/houses/' + bob.house + '/history-sharing', { headers: asAlice, data: { enabled: true } })).status()).toBe(200);
   await openAliceAlbum();
-  await expect(bobPage.locator('#log-list .fp.is-foreign')).toHaveCount(1);
-  await expect(bobPage.locator('#log-total')).toHaveText('1枚');
-  await bobPage.locator('#log-list .fp.is-foreign').click();
-  const slide = bobPage.locator('#photo-modal .pm-slide').first();
-  await expect(slide.locator('.pm-meta')).toContainText('別のハウスでの記録');
-  await expect(slide.locator('.comments, .reaction-row')).toHaveCount(0);
+  await expect(bobPage.locator('#log-list .fp')).toHaveCount(0);
+  await expect(bobPage.locator('#log-total')).toHaveText('0枚');
   await other.close();
 });
