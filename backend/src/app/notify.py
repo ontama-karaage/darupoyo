@@ -127,6 +127,13 @@ class Notifier:
         except Exception:  # noqa: BLE001 -- never fail the request that triggered it
             logging.getLogger(__name__).warning("notify_send_failed")
             return 0
+        failures = self.failure_counts(result.responses)
+        if failures:
+            # Per-device failures do not raise. Without this, a broken APNs key (ThirdPartyAuthError)
+            # looked like success while no iPhone got anything. Error kinds and counts only, no uid or token.
+            logging.getLogger(__name__).warning(
+                "notify_delivery_failed " + " ".join(f"{kind}={count}" for kind, count in sorted(failures.items()))
+            )
         gone = [
             token
             for token, response in zip(tokens, result.responses, strict=False)
@@ -136,6 +143,16 @@ class Notifier:
         if gone:
             store.atomic(lambda tx: self._drop(tx, uid, gone))
         return result.success_count
+
+    @staticmethod
+    def failure_counts(responses):
+        """How many devices failed, by error kind (e.g. {"ThirdPartyAuthError": 2})."""
+        counts = {}
+        for response in responses:
+            if not response.success:
+                kind = type(response.exception).__name__ if response.exception else "Unknown"
+                counts[kind] = counts.get(kind, 0) + 1
+        return counts
 
     @staticmethod
     def build_message(tokens, title, body, link="/"):
